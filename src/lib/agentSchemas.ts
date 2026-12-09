@@ -44,26 +44,6 @@ export const workhorseOutputSchema = z.object({
 
 export type WorkhorseOutput = z.infer<typeof workhorseOutputSchema>;
 
-// Section-only revision schemas for targeted Workhorse fixes
-export const workhorseScheduleSectionSchema = z.object({
-  revisionSummary: z.string().trim().min(8).max(220),
-  schedule: z.array(scheduleItemSchema).min(4).max(7),
-  scheduleGlanceTitle: z.string().trim().min(4).max(70),
-  scheduleGlanceSummary: z.string().trim().min(10).max(200),
-});
-
-export const workhorseBudgetSectionSchema = z.object({
-  revisionSummary: z.string().trim().min(8).max(220),
-  budgetItems: z.array(budgetItemSchema).min(4).max(7),
-});
-
-export const workhorseChecklistSectionSchema = z.object({
-  revisionSummary: z.string().trim().min(8).max(220),
-  checklistGroups: z.array(checklistGroupSchema).min(2).max(4),
-  nextDeadlineHeading: z.string().trim().min(4).max(60),
-  nextDeadlineSummary: z.string().trim().min(8).max(180),
-});
-
 // 3. Devil's Advocate output: returns issues {section, severity, problem, fix}
 export const devilsAdvocateIssueSchema = z.object({
   section: z.enum(["schedule", "budget", "checklist", "general"]),
@@ -80,7 +60,7 @@ export const devilsAdvocateOutputSchema = z.object({
 
 export type DevilsAdvocateOutput = z.infer<typeof devilsAdvocateOutputSchema>;
 
-// Plain JSON Schemas passed to Gemini responseJsonSchema
+// Plain JSON Schemas for structured model outputs
 export const MASTERMIND_JSON_SCHEMA = {
   type: "object",
   additionalProperties: false,
@@ -221,61 +201,6 @@ export const WORKHORSE_JSON_SCHEMA = {
       type: "string",
       description: "One short sentence describing the next upcoming deadline.",
     },
-  },
-} as const;
-
-export const WORKHORSE_SCHEDULE_JSON_SCHEMA = {
-  type: "object",
-  additionalProperties: false,
-  required: [
-    "revisionSummary",
-    "schedule",
-    "scheduleGlanceTitle",
-    "scheduleGlanceSummary",
-  ],
-  properties: {
-    revisionSummary: {
-      type: "string",
-      description: "Short 1-sentence summary of what was fixed in the schedule.",
-    },
-    schedule: WORKHORSE_JSON_SCHEMA.properties.schedule,
-    scheduleGlanceTitle: WORKHORSE_JSON_SCHEMA.properties.scheduleGlanceTitle,
-    scheduleGlanceSummary:
-      WORKHORSE_JSON_SCHEMA.properties.scheduleGlanceSummary,
-  },
-} as const;
-
-export const WORKHORSE_BUDGET_JSON_SCHEMA = {
-  type: "object",
-  additionalProperties: false,
-  required: ["revisionSummary", "budgetItems"],
-  properties: {
-    revisionSummary: {
-      type: "string",
-      description: "Short 1-sentence summary of what was fixed in the budget.",
-    },
-    budgetItems: WORKHORSE_JSON_SCHEMA.properties.budgetItems,
-  },
-} as const;
-
-export const WORKHORSE_CHECKLIST_JSON_SCHEMA = {
-  type: "object",
-  additionalProperties: false,
-  required: [
-    "revisionSummary",
-    "checklistGroups",
-    "nextDeadlineHeading",
-    "nextDeadlineSummary",
-  ],
-  properties: {
-    revisionSummary: {
-      type: "string",
-      description:
-        "Short 1-sentence summary of what was fixed in the checklist.",
-    },
-    checklistGroups: WORKHORSE_JSON_SCHEMA.properties.checklistGroups,
-    nextDeadlineHeading: WORKHORSE_JSON_SCHEMA.properties.nextDeadlineHeading,
-    nextDeadlineSummary: WORKHORSE_JSON_SCHEMA.properties.nextDeadlineSummary,
   },
 } as const;
 

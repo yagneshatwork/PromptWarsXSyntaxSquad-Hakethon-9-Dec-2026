@@ -1,7 +1,8 @@
 import { NextRequest } from "next/server";
-import { AgentPipelineError, runThreeAgentPipeline } from "@/lib/geminiAgents";
+import { runThreeAgentPipeline } from "@/lib/agentPipeline";
+import { AgentPipelineError, getDefaultProviderFromEnv } from "@/lib/aiProviders";
 import type { PlanStreamEvent } from "@/lib/types";
-import { eventBriefSchema } from "@/lib/validation";
+import { planRequestSchema } from "@/lib/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,7 +25,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const parsed = eventBriefSchema.safeParse(rawBody);
+  const parsed = planRequestSchema.safeParse(rawBody);
   if (!parsed.success) {
     const firstIssue = parsed.error.issues[0]?.message ?? "Invalid event brief.";
     return Response.json(
@@ -36,7 +37,8 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const brief = parsed.data;
+  const { provider: requestedProvider, ...brief } = parsed.data;
+  const provider = requestedProvider ?? getDefaultProviderFromEnv();
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -53,6 +55,7 @@ export async function POST(request: NextRequest) {
       try {
         const plan = await runThreeAgentPipeline(
           brief,
+          provider,
           {
             onStatus(agent, round, roundLabel, message) {
               safeEnqueue({

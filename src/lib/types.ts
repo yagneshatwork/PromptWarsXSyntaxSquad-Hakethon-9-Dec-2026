@@ -1,5 +1,7 @@
 export type AppStep = "brief" | "working" | "plan";
 
+export type AIProvider = "groq" | "gemini";
+
 export type PlanTab = "schedule" | "budget" | "checklist" | "review";
 
 export type EventTypeValue =
@@ -87,6 +89,7 @@ export interface ReviewFinding {
 }
 
 export interface GeneratedEventPlan {
+  provider: AIProvider;
   brief: EventBrief;
   eventTitle: string;
   cityDisplay: string;

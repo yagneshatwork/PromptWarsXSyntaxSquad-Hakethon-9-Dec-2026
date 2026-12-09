@@ -1,4 +1,3 @@
-import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import { z } from "zod";
 import {
   budgetItemSchema,
@@ -14,6 +13,7 @@ import {
   type MastermindOutput,
   type WorkhorseOutput,
 } from "./agentSchemas";
+import { createStructuredRunner } from "./aiProviders";
 import {
   isBriefLevelRealismIssue,
   isPastDateIssue,
@@ -24,6 +24,7 @@ import { formatINR, formatLongDate, formatShortDate } from "./format";
 import type {
   AgentId,
   AgentTimelineItem,
+  AIProvider,
   BudgetLineItem,
   ChecklistGroup,
   EventBrief,
@@ -31,7 +32,6 @@ import type {
   PlanIssue,
   ReviewFinding,
   ScheduleSlot,
-  StreamErrorCode,
 } from "./types";
 import { EVENT_TYPE_OPTIONS } from "./validation";
 
@@ -63,18 +63,6 @@ const SCHEDULE_ACCENTS: ScheduleSlot["accent"][] = [
   "primary",
   "secondary",
 ];
-
-export class AgentPipelineError extends Error {
-  readonly code: StreamErrorCode;
-  readonly retryable: boolean;
-
-  constructor(code: StreamErrorCode, message: string, retryable: boolean) {
-    super(message);
-    this.name = "AgentPipelineError";
-    this.code = code;
-    this.retryable = retryable;
-  }
-}
 
 function formatNowTime(): string {
   const now = new Date();
@@ -111,243 +99,6 @@ function buildUntrustedBriefEnvelope(brief: EventBrief): string {
   return `<USER_EVENT_DATA>${JSON.stringify(safePayload)}</USER_EVENT_DATA>`;
 }
 
-function extractStatusCode(error: unknown): number | undefined {
-  if (typeof error !== "object" || error === null) return undefined;
-  const record = error as Record<string, unknown>;
-  if (typeof record.status === "number") return record.status;
-  if (typeof record.statusCode === "number") return record.statusCode;
-  if (typeof record.code === "number") return record.code;
-  return undefined;
-}
-
-function isDailyQuotaExhausted(lowerMsg: string): boolean {
-  return (
-    lowerMsg.includes("per day") ||
-    lowerMsg.includes("perday") ||
-    lowerMsg.includes("generaterequestsperday") ||
-    /retry in \d+[hm]/.test(lowerMsg)
-  );
-}
-
-function classifyGeminiError(error: unknown): AgentPipelineError {
-  if (error instanceof AgentPipelineError) return error;
-
-  const status = extractStatusCode(error);
-  const rawMessage =
-    error instanceof Error ? error.message : String(error ?? "Unknown error");
-  const lower = rawMessage.toLowerCase();
-
-  if (
-    status === 429 ||
-    lower.includes("429") ||
-    lower.includes("rate limit") ||
-    lower.includes("resource_exhausted") ||
-    lower.includes("quota")
-  ) {
-    if (isDailyQuotaExhausted(lower)) {
-      return new AgentPipelineError(
-        "RATE_LIMIT",
-        "The daily free-tier Gemini quota for this model has been reached. Switch GEMINI_MODEL in .env.local (e.g. gemini-2.5-flash) or check your Gemini API quota.",
-        false
-      );
-    }
-
-    return new AgentPipelineError(
-      "RATE_LIMIT",
-      "The Gemini API rate limit was reached. Your details are safe—wait a moment and try again.",
-      true
-    );
-  }
-
-  if (
-    status === 401 ||
-    status === 403 ||
-    lower.includes("api key") ||
-    lower.includes("permission") ||
-    lower.includes("unauthorized")
-  ) {
-    return new AgentPipelineError(
-      "CONFIG_ERROR",
-      "Server Gemini credentials were rejected. Check GEMINI_API_KEY and GEMINI_MODEL on the server.",
-      false
-    );
-  }
-
-  if (status === 404 || lower.includes("not found")) {
-    return new AgentPipelineError(
-      "CONFIG_ERROR",
-      "The configured GEMINI_MODEL was not found or is unavailable for this API key.",
-      false
-    );
-  }
-
-  if (
-    status === 500 ||
-    status === 502 ||
-    status === 503 ||
-    status === 504 ||
-    lower.includes("unavailable") ||
-    lower.includes("overloaded") ||
-    lower.includes("timeout") ||
-    lower.includes("fetch failed") ||
-    lower.includes("econnreset")
-  ) {
-    return new AgentPipelineError(
-      "API_ERROR",
-      "The AI service is temporarily busy. Your details are safe, so try again.",
-      true
-    );
-  }
-
-  return new AgentPipelineError(
-    "API_ERROR",
-    "That didn't work while building your plan. Your details are safe, so try again.",
-    true
-  );
-}
-
-function getFastThinkingConfig(model: string) {
-  const lower = model.toLowerCase();
-  if (lower.includes("gemini-3")) {
-    return { thinkingLevel: ThinkingLevel.MINIMAL };
-  }
-  if (lower.includes("gemini-2.5")) {
-    return { thinkingBudget: 0 };
-  }
-  return undefined;
-}
-
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(new DOMException("Aborted", "AbortError"));
-      return;
-    }
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(new DOMException("Aborted", "AbortError"));
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
-}
-
-function stripMarkdownFences(raw: string): string {
-  const trimmed = raw.trim();
-  if (trimmed.startsWith("```")) {
-    return trimmed
-      .replace(/^```(?:json)?\s*/i, "")
-      .replace(/\s*```$/, "")
-      .trim();
-  }
-  return trimmed;
-}
-
-async function runStructuredAgent<T>(params: {
-  ai: GoogleGenAI;
-  model: string;
-  systemInstruction: string;
-  userPrompt: string;
-  responseJsonSchema: unknown;
-  zodSchema: z.ZodType<T>;
-  maxOutputTokens?: number;
-  temperature?: number;
-  signal?: AbortSignal;
-}): Promise<T> {
-  const maxAttempts = 2; // 1 initial attempt + 1 fast retry on transient errors
-  let lastError: unknown;
-  let useThinkingConfig = true;
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    if (params.signal?.aborted) {
-      throw new DOMException("Aborted", "AbortError");
-    }
-
-    try {
-      const thinkingConfig = useThinkingConfig
-        ? getFastThinkingConfig(params.model)
-        : undefined;
-
-      const response = await params.ai.models.generateContent({
-        model: params.model,
-        contents: params.userPrompt,
-        config: {
-          systemInstruction: params.systemInstruction,
-          responseMimeType: "application/json",
-          responseJsonSchema: params.responseJsonSchema,
-          temperature: params.temperature ?? 0.25,
-          maxOutputTokens: params.maxOutputTokens ?? 1400,
-          ...(thinkingConfig ? { thinkingConfig } : {}),
-          abortSignal: params.signal,
-        },
-      });
-
-      const rawText = response.text;
-      if (!rawText) {
-        throw new AgentPipelineError(
-          "API_ERROR",
-          "An agent returned an empty response. Please try again.",
-          true
-        );
-      }
-
-      let parsedJson: unknown;
-      try {
-        parsedJson = JSON.parse(stripMarkdownFences(rawText));
-      } catch {
-        throw new AgentPipelineError(
-          "API_ERROR",
-          "An agent returned invalid JSON. Please try again.",
-          true
-        );
-      }
-
-      const validated = params.zodSchema.safeParse(parsedJson);
-      if (!validated.success) {
-        throw new AgentPipelineError(
-          "API_ERROR",
-          "An agent response did not match the expected structure. Please try again.",
-          true
-        );
-      }
-
-      return validated.data;
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") {
-        throw error;
-      }
-
-      // If the configured model rejects thinkingConfig with 400, fall back immediately without it
-      const errStatus = extractStatusCode(error);
-      const errMsg = error instanceof Error ? error.message.toLowerCase() : "";
-      if (
-        useThinkingConfig &&
-        errStatus === 400 &&
-        errMsg.includes("thinking")
-      ) {
-        useThinkingConfig = false;
-        attempt -= 1;
-        continue;
-      }
-
-      lastError = error;
-      const classified = classifyGeminiError(error);
-
-      if (!classified.retryable || attempt >= maxAttempts) {
-        throw classified;
-      }
-
-      const delayMs = classified.code === "RATE_LIMIT" ? 1200 : 500;
-      await sleep(delayMs, params.signal);
-    }
-  }
-
-  throw classifyGeminiError(lastError);
-}
-
 function isWorkhorseFixableIssue(issue: PlanIssue): boolean {
   if (isBriefLevelRealismIssue(issue) || isPastDateIssue(issue)) {
     return false;
@@ -377,11 +128,6 @@ function issueKey(issue: PlanIssue): string {
   return `${issue.section}:${issue.source}:${issue.problem.toLowerCase().trim()}`;
 }
 
-/**
- * Builds a targeted Zod + JSON schema containing ONLY the failing sections,
- * allowing Workhorse to fix multiple failing sections in a single fast API call
- * without touching passing sections.
- */
 function buildTargetedRevisionSchemas(failingSections: RevisableSection[]) {
   const zodShape: Record<string, z.ZodTypeAny> = {
     revisionSummary: z.string().trim().min(8).max(240),
@@ -451,25 +197,11 @@ export interface AgentProgressCallbacks {
 
 export async function runThreeAgentPipeline(
   brief: EventBrief,
+  provider: AIProvider,
   callbacks: AgentProgressCallbacks,
   signal?: AbortSignal
 ): Promise<GeneratedEventPlan> {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  const model = process.env.GEMINI_MODEL?.trim();
-
-  if (!apiKey || !model) {
-    const missing = [
-      !apiKey ? "GEMINI_API_KEY" : null,
-      !model ? "GEMINI_MODEL" : null,
-    ].filter(Boolean);
-    throw new AgentPipelineError(
-      "CONFIG_ERROR",
-      `Server environment is missing ${missing.join(" and ")}. Save them in .env.local and restart the dev server.`,
-      false
-    );
-  }
-
-  const ai = new GoogleGenAI({ apiKey });
+  const runAgent = createStructuredRunner(provider);
   const dataEnvelope = buildUntrustedBriefEnvelope(brief);
   const eventTitle =
     EVENT_TYPE_OPTIONS.find((opt) => opt.value === brief.eventType)?.label ??
@@ -494,9 +226,7 @@ export async function runThreeAgentPipeline(
     "Draft",
     "Breaking your brief into schedule, budget, and checklist steps..."
   );
-  const mastermind = await runStructuredAgent<MastermindOutput>({
-    ai,
-    model,
+  const mastermind = await runAgent<MastermindOutput>({
     signal,
     maxOutputTokens: 700,
     responseJsonSchema: MASTERMIND_JSON_SCHEMA,
@@ -527,9 +257,7 @@ export async function runThreeAgentPipeline(
     "Draft",
     "Completing schedule, budget, and checklist steps..."
   );
-  let currentPlan = await runStructuredAgent<WorkhorseOutput>({
-    ai,
-    model,
+  let currentPlan = await runAgent<WorkhorseOutput>({
     signal,
     maxOutputTokens: 1500,
     responseJsonSchema: WORKHORSE_JSON_SCHEMA,
@@ -537,7 +265,7 @@ export async function runThreeAgentPipeline(
     systemInstruction: [
       "You are Workhorse, a practical event planner.",
       "Complete Mastermind's steps concisely.",
-      "Budget amounts: whole INR integers totaling <= budgetINR when realistic.",
+      "Budget amounts: positive whole INR integers totaling <= budgetINR when realistic.",
       "Schedule: strictly chronological 24h HH:MM slots with zero overlaps.",
       "Checklist: 3 short pre-event deadline groups.",
       injectionGuard,
@@ -584,9 +312,7 @@ export async function runThreeAgentPipeline(
 
     const codeIssues = runDeterministicChecks(brief, currentPlan);
 
-    const aiReview = await runStructuredAgent<DevilsAdvocateOutput>({
-      ai,
-      model,
+    const aiReview = await runAgent<DevilsAdvocateOutput>({
       signal,
       maxOutputTokens: 800,
       responseJsonSchema: DEVILS_ADVOCATE_JSON_SCHEMA,
@@ -594,6 +320,7 @@ export async function runThreeAgentPipeline(
       systemInstruction: [
         "You are Devil's Advocate, an honest event reviewer.",
         "Audit the plan and return issues {section, severity, problem, fix}.",
+        "section must be one of: schedule, budget, checklist, general. severity must be one of: high, medium, low.",
         "Do not repeat code check errors; flag only genuine additional schedule, budget, or checklist gaps.",
         "Do not invent high-severity issues if none exist.",
         injectionGuard,
@@ -678,9 +405,7 @@ export async function runThreeAgentPipeline(
     const { zodSchema, jsonSchema } =
       buildTargetedRevisionSchemas(failingSections);
 
-    const revisedData = await runStructuredAgent({
-      ai,
-      model,
+    const revisedData = await runAgent({
       signal,
       maxOutputTokens: 1200,
       responseJsonSchema: jsonSchema,
@@ -688,7 +413,7 @@ export async function runThreeAgentPipeline(
       temperature: 0.2,
       systemInstruction: [
         `You are Workhorse revising ONLY the failing section(s): ${failingSections.join(", ")}.`,
-        "Fix every listed issue. If budget is included, the sum of budgetItems.amount MUST be <= budgetINR while keeping guests unchanged.",
+        "Fix every listed issue. If budget is included, budgetItems.amount must be positive integers summing to <= budgetINR while keeping guests unchanged.",
         "If schedule is included, times must be strictly chronological HH:MM with zero overlaps.",
         injectionGuard,
       ].join(" "),
@@ -698,7 +423,10 @@ export async function runThreeAgentPipeline(
     const fixedSummaryForRound: string[] = [];
     const revisedRecord = revisedData as Record<string, unknown>;
 
-    if (failingSections.includes("schedule") && Array.isArray(revisedRecord.schedule)) {
+    if (
+      failingSections.includes("schedule") &&
+      Array.isArray(revisedRecord.schedule)
+    ) {
       currentPlan = {
         ...currentPlan,
         schedule: revisedRecord.schedule as WorkhorseOutput["schedule"],
@@ -708,7 +436,10 @@ export async function runThreeAgentPipeline(
       fixedSummaryForRound.push("Schedule updated");
     }
 
-    if (failingSections.includes("budget") && Array.isArray(revisedRecord.budgetItems)) {
+    if (
+      failingSections.includes("budget") &&
+      Array.isArray(revisedRecord.budgetItems)
+    ) {
       currentPlan = {
         ...currentPlan,
         budgetItems: revisedRecord.budgetItems as WorkhorseOutput["budgetItems"],
@@ -741,7 +472,9 @@ export async function runThreeAgentPipeline(
       roundNumber: round,
       roundLabel,
       headline: `Revised ${failingSections.join(", ")}`,
-      detail: String(revisedRecord.revisionSummary ?? "Updated failing sections."),
+      detail: String(
+        revisedRecord.revisionSummary ?? "Updated failing sections."
+      ),
       status: "revised",
       fixedSummary: fixedSummaryForRound,
     });
@@ -892,6 +625,7 @@ export async function runThreeAgentPipeline(
       : "Budget, schedule, and checklist checked with no open issues.";
 
   return {
+    provider,
     brief,
     eventTitle,
     cityDisplay,

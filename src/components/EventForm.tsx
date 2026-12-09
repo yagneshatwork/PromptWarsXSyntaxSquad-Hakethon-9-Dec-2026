@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import type { EventBrief } from "@/lib/types";
+import type { AIProvider, EventBrief } from "@/lib/types";
 import {
   EVENT_TYPE_OPTIONS,
   eventBriefSchema,
@@ -12,10 +12,17 @@ import {
 
 interface EventFormProps {
   initialValues: EventBrief;
+  provider: AIProvider;
+  onProviderChange: (provider: AIProvider) => void;
   onSubmit: (brief: EventBrief) => void;
 }
 
-export function EventForm({ initialValues, onSubmit }: EventFormProps) {
+export function EventForm({
+  initialValues,
+  provider,
+  onProviderChange,
+  onSubmit,
+}: EventFormProps) {
   const [formState, setFormState] = useState<EventBriefFormInput>({
     eventType: initialValues.eventType,
     date: initialValues.date,
@@ -84,13 +91,40 @@ export function EventForm({ initialValues, onSubmit }: EventFormProps) {
       className="w-full bg-surface-container border border-outline-variant rounded-xl p-gutter-lg flex flex-col justify-between gap-gutter-lg"
     >
       <div className="flex flex-col gap-gutter-md">
-        <div className="flex flex-col gap-gutter-xs">
-          <h2 className="font-headline text-headline-md text-on-surface">
-            Your event brief
-          </h2>
-          <p className="font-body text-body-md text-on-surface-variant">
-            Add the details your planning team should work with.
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-gutter-sm">
+          <div className="flex flex-col gap-gutter-xs">
+            <h2 className="font-headline text-headline-md text-on-surface">
+              Your event brief
+            </h2>
+            <p className="font-body text-body-md text-on-surface-variant">
+              Add the details your planning team should work with.
+            </p>
+          </div>
+
+          <div
+            role="group"
+            aria-label="AI provider"
+            className="inline-flex items-center bg-surface-container-low border border-outline-variant rounded-full p-0.5 shrink-0"
+          >
+            {(["groq", "gemini"] as const).map((option) => {
+              const selected = provider === option;
+              return (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => onProviderChange(option)}
+                  className={`px-3 py-1 rounded-full font-mono text-mono-sm uppercase tracking-wider transition-colors duration-state-change cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                    selected
+                      ? "bg-primary text-on-primary"
+                      : "text-on-surface-variant hover:text-on-surface"
+                  }`}
+                >
+                  {option === "groq" ? "Groq" : "Gemini"}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">

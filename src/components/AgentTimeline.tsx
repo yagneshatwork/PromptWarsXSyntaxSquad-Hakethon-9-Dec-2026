@@ -5,6 +5,7 @@ import { formatINR, formatShortDate } from "@/lib/format";
 import type {
   AgentId,
   AgentTimelineItem,
+  AIProvider,
   EventBrief,
 } from "@/lib/types";
 import { EVENT_TYPE_OPTIONS } from "@/lib/validation";
@@ -51,6 +52,7 @@ export interface TimelineErrorState {
 
 interface AgentTimelineProps {
   brief: EventBrief;
+  provider: AIProvider;
   timelineItems: AgentTimelineItem[];
   activeAgent: {
     agent: AgentId;
@@ -63,12 +65,14 @@ interface AgentTimelineProps {
   hasSeriousIssues: boolean;
   errorState: TimelineErrorState | null;
   onRetry: () => void;
+  onSwitchProvider: (provider: AIProvider) => void;
   onViewFinalPlan: () => void;
   onBackToBrief: () => void;
 }
 
 export function AgentTimeline({
   brief,
+  provider,
   timelineItems,
   activeAgent,
   currentRound,
@@ -76,9 +80,12 @@ export function AgentTimeline({
   hasSeriousIssues,
   errorState,
   onRetry,
+  onSwitchProvider,
   onViewFinalPlan,
   onBackToBrief,
 }: AgentTimelineProps) {
+  const alternateProvider: AIProvider = provider === "groq" ? "gemini" : "groq";
+  const alternateLabel = alternateProvider === "groq" ? "Groq" : "Gemini";
   const eventTitle =
     EVENT_TYPE_OPTIONS.find((opt) => opt.value === brief.eventType)?.label ??
     "Team offsite";
@@ -401,6 +408,13 @@ export function AgentTimeline({
                 )}
                 <button
                   type="button"
+                  onClick={() => onSwitchProvider(alternateProvider)}
+                  className="inline-flex items-center justify-center gap-gutter-xs bg-surface-container-lowest text-primary border border-primary px-gutter-md py-2 min-h-[44px] rounded-full font-body text-label-lg hover:bg-surface-bright focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors duration-state-change cursor-pointer"
+                >
+                  <span>Switch to {alternateLabel}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={onBackToBrief}
                   className="inline-flex items-center justify-center gap-gutter-xs bg-surface-container-lowest text-on-surface border border-outline-variant px-gutter-md py-2 min-h-[44px] rounded-full font-body text-label-lg hover:bg-surface-bright focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors duration-state-change cursor-pointer"
                 >
@@ -455,6 +469,14 @@ export function AgentTimeline({
               </dt>
               <dd className="font-mono text-mono-md text-on-surface tabular-nums">
                 {formatINR(brief.budget)}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-gutter-sm">
+              <dt className="font-body text-body-md text-on-surface-variant">
+                Model engine
+              </dt>
+              <dd className="font-mono text-mono-sm uppercase tracking-wider text-on-surface">
+                {provider}
               </dd>
             </div>
           </dl>

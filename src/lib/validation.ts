@@ -80,6 +80,12 @@ export const eventBriefSchema = z.object({
     .transform((val) => (val && val.length > 0 ? val : undefined)),
 });
 
+export const aiProviderSchema = z.enum(["groq", "gemini"]);
+
+export const planRequestSchema = eventBriefSchema.extend({
+  provider: aiProviderSchema.optional(),
+});
+
 export type EventBriefFormInput = {
   eventType: string;
   date: string;
