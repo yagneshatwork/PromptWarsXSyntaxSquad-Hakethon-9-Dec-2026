@@ -130,7 +130,7 @@ PromptWarsXSyntaxSquad-Hakethon-9-Dec-2026/
 
 ## 👥 Team
 
-**Team Syntax Squad**
+**Me**
 
 Built with ❤️ for the PromptWars Hackathon.
 
