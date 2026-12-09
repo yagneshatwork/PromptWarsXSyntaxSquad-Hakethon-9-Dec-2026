@@ -2,11 +2,11 @@ import { z } from "zod";
 
 // 1. Mastermind output: breaks the request into steps (schedule, budget, checklist) with constraints
 export const mastermindOutputSchema = z.object({
-  directionSummary: z.string().trim().min(10).max(260),
-  constraints: z.array(z.string().trim().min(4).max(180)).min(2).max(6),
-  scheduleSteps: z.array(z.string().trim().min(4).max(180)).min(3).max(7),
-  budgetSteps: z.array(z.string().trim().min(4).max(180)).min(3).max(7),
-  checklistSteps: z.array(z.string().trim().min(4).max(180)).min(3).max(7),
+  directionSummary: z.string().trim().min(10).max(400),
+  constraints: z.array(z.string().trim().min(4).max(260)).min(2).max(8),
+  scheduleSteps: z.array(z.string().trim().min(4).max(260)).min(3).max(8),
+  budgetSteps: z.array(z.string().trim().min(4).max(260)).min(3).max(8),
+  checklistSteps: z.array(z.string().trim().min(4).max(260)).min(3).max(8),
 });
 
 export type MastermindOutput = z.infer<typeof mastermindOutputSchema>;
@@ -17,29 +17,33 @@ export const scheduleItemSchema = z.object({
     .string()
     .trim()
     .regex(/^\d{2}:\d{2}$/, "Time must be HH:MM"),
-  title: z.string().trim().min(2).max(80),
-  description: z.string().trim().min(4).max(180),
+  title: z.string().trim().min(2).max(120),
+  description: z.string().trim().min(4).max(280),
 });
 
 export const budgetItemSchema = z.object({
-  category: z.string().trim().min(2).max(60),
-  amount: z.number().finite().int().positive(),
+  category: z.string().trim().min(2).max(80),
+  amount: z.coerce
+    .number()
+    .finite()
+    .positive()
+    .transform((val) => Math.max(1, Math.round(val))),
 });
 
 export const checklistGroupSchema = z.object({
-  deadlineLabel: z.string().trim().min(4).max(40),
-  tasks: z.array(z.string().trim().min(4).max(120)).min(2).max(4),
+  deadlineLabel: z.string().trim().min(4).max(60),
+  tasks: z.array(z.string().trim().min(4).max(180)).min(2).max(5),
 });
 
 export const workhorseOutputSchema = z.object({
-  draftSummary: z.string().trim().min(10).max(260),
-  schedule: z.array(scheduleItemSchema).min(4).max(7),
-  scheduleGlanceTitle: z.string().trim().min(4).max(70),
-  scheduleGlanceSummary: z.string().trim().min(10).max(200),
-  budgetItems: z.array(budgetItemSchema).min(4).max(7),
-  checklistGroups: z.array(checklistGroupSchema).min(2).max(4),
-  nextDeadlineHeading: z.string().trim().min(4).max(60),
-  nextDeadlineSummary: z.string().trim().min(8).max(180),
+  draftSummary: z.string().trim().min(10).max(400),
+  schedule: z.array(scheduleItemSchema).min(3).max(8),
+  scheduleGlanceTitle: z.string().trim().min(4).max(100),
+  scheduleGlanceSummary: z.string().trim().min(10).max(300),
+  budgetItems: z.array(budgetItemSchema).min(3).max(8),
+  checklistGroups: z.array(checklistGroupSchema).min(2).max(5),
+  nextDeadlineHeading: z.string().trim().min(4).max(80),
+  nextDeadlineSummary: z.string().trim().min(8).max(280),
 });
 
 export type WorkhorseOutput = z.infer<typeof workhorseOutputSchema>;
@@ -48,14 +52,14 @@ export type WorkhorseOutput = z.infer<typeof workhorseOutputSchema>;
 export const devilsAdvocateIssueSchema = z.object({
   section: z.enum(["schedule", "budget", "checklist", "general"]),
   severity: z.enum(["high", "medium", "low"]),
-  problem: z.string().trim().min(6).max(160),
-  fix: z.string().trim().min(8).max(260),
+  problem: z.string().trim().min(6).max(260),
+  fix: z.string().trim().min(8).max(400),
 });
 
 export const devilsAdvocateOutputSchema = z.object({
   approved: z.boolean(),
-  summary: z.string().trim().min(10).max(240),
-  issues: z.array(devilsAdvocateIssueSchema).min(0).max(6),
+  summary: z.string().trim().min(10).max(360),
+  issues: z.array(devilsAdvocateIssueSchema).min(0).max(8),
 });
 
 export type DevilsAdvocateOutput = z.infer<typeof devilsAdvocateOutputSchema>;

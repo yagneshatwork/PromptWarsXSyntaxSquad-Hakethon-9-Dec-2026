@@ -137,6 +137,17 @@ function classifyProviderError(
     );
   }
 
+  if (
+    lower.includes("json_validate_failed") ||
+    lower.includes("failed to generate json")
+  ) {
+    return new AgentPipelineError(
+      "API_ERROR",
+      `The ${providerLabel} model did not finish generating valid JSON. Your details are safe, so try again.`,
+      true
+    );
+  }
+
   return new AgentPipelineError(
     "API_ERROR",
     "That didn't work while building your plan. Your details are safe, so try again.",
@@ -294,6 +305,15 @@ function createGeminiRunner(): StructuredRunner {
   };
 }
 
+function getFastGroqReasoningEffort(
+  model: string
+): "low" | "none" | undefined {
+  const lower = model.toLowerCase();
+  if (lower.includes("gpt-oss")) return "low";
+  if (lower.includes("qwen")) return "none";
+  return undefined;
+}
+
 function createGroqRunner(): StructuredRunner {
   const apiKey = process.env.GROQ_API_KEY?.trim();
   const model = process.env.GROQ_MODEL?.trim() || "llama-3.3-70b-versatile";
@@ -313,9 +333,14 @@ function createGroqRunner(): StructuredRunner {
   ): Promise<T> {
     const maxAttempts = 2;
     let lastError: unknown;
+    let useReasoningEffort = true;
 
     const schemaHint = JSON.stringify(params.responseJsonSchema);
     const systemContent = `${params.systemInstruction}\nRespond ONLY with a valid JSON object strictly matching this JSON Schema:\n${schemaHint}`;
+
+    // Reasoning models (e.g. openai/gpt-oss-120b) share max_completion_tokens between
+    // hidden reasoning and visible JSON output, so ensure plenty of headroom.
+    const tokenBudget = Math.max(params.maxOutputTokens ?? 1500, 3000);
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       if (params.signal?.aborted) {
@@ -323,6 +348,10 @@ function createGroqRunner(): StructuredRunner {
       }
 
       try {
+        const reasoningEffort = useReasoningEffort
+          ? getFastGroqReasoningEffort(model)
+          : undefined;
+
         const completion = await groq.chat.completions.create(
           {
             model,
@@ -332,7 +361,8 @@ function createGroqRunner(): StructuredRunner {
             ],
             response_format: { type: "json_object" },
             temperature: params.temperature ?? 0.25,
-            max_completion_tokens: params.maxOutputTokens ?? 1500,
+            max_completion_tokens: tokenBudget,
+            ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
           },
           { signal: params.signal }
         );
@@ -342,6 +372,18 @@ function createGroqRunner(): StructuredRunner {
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") {
           throw error;
+        }
+
+        const errStatus = extractStatusCode(error);
+        const errMsg = error instanceof Error ? error.message.toLowerCase() : "";
+        if (
+          useReasoningEffort &&
+          errStatus === 400 &&
+          errMsg.includes("reasoning")
+        ) {
+          useReasoningEffort = false;
+          attempt -= 1;
+          continue;
         }
 
         lastError = error;

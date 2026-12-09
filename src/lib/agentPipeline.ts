@@ -130,7 +130,7 @@ function issueKey(issue: PlanIssue): string {
 
 function buildTargetedRevisionSchemas(failingSections: RevisableSection[]) {
   const zodShape: Record<string, z.ZodTypeAny> = {
-    revisionSummary: z.string().trim().min(8).max(240),
+    revisionSummary: z.string().trim().min(8).max(360),
   };
   const jsonProps: Record<string, unknown> = {
     revisionSummary: {
@@ -141,9 +141,9 @@ function buildTargetedRevisionSchemas(failingSections: RevisableSection[]) {
   const required = ["revisionSummary"];
 
   if (failingSections.includes("schedule")) {
-    zodShape.schedule = z.array(scheduleItemSchema).min(4).max(7);
-    zodShape.scheduleGlanceTitle = z.string().trim().min(4).max(70);
-    zodShape.scheduleGlanceSummary = z.string().trim().min(10).max(200);
+    zodShape.schedule = z.array(scheduleItemSchema).min(3).max(8);
+    zodShape.scheduleGlanceTitle = z.string().trim().min(4).max(100);
+    zodShape.scheduleGlanceSummary = z.string().trim().min(10).max(300);
     jsonProps.schedule = WORKHORSE_JSON_SCHEMA.properties.schedule;
     jsonProps.scheduleGlanceTitle =
       WORKHORSE_JSON_SCHEMA.properties.scheduleGlanceTitle;
@@ -153,15 +153,15 @@ function buildTargetedRevisionSchemas(failingSections: RevisableSection[]) {
   }
 
   if (failingSections.includes("budget")) {
-    zodShape.budgetItems = z.array(budgetItemSchema).min(4).max(7);
+    zodShape.budgetItems = z.array(budgetItemSchema).min(3).max(8);
     jsonProps.budgetItems = WORKHORSE_JSON_SCHEMA.properties.budgetItems;
     required.push("budgetItems");
   }
 
   if (failingSections.includes("checklist")) {
-    zodShape.checklistGroups = z.array(checklistGroupSchema).min(2).max(4);
-    zodShape.nextDeadlineHeading = z.string().trim().min(4).max(60);
-    zodShape.nextDeadlineSummary = z.string().trim().min(8).max(180);
+    zodShape.checklistGroups = z.array(checklistGroupSchema).min(2).max(5);
+    zodShape.nextDeadlineHeading = z.string().trim().min(4).max(80);
+    zodShape.nextDeadlineSummary = z.string().trim().min(8).max(280);
     jsonProps.checklistGroups = WORKHORSE_JSON_SCHEMA.properties.checklistGroups;
     jsonProps.nextDeadlineHeading =
       WORKHORSE_JSON_SCHEMA.properties.nextDeadlineHeading;

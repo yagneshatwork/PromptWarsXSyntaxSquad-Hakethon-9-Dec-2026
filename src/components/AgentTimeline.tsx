@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { formatINR, formatShortDate } from "@/lib/format";
 import type {
   AgentId,
@@ -37,6 +37,12 @@ const AGENT_META: Record<AgentId, AgentMeta> = {
     nameColorClass: "text-tertiary",
   },
 };
+
+const STAGE_STEPS: Array<{ id: AgentId; label: string }> = [
+  { id: "mastermind", label: "Plan" },
+  { id: "workhorse", label: "Build" },
+  { id: "devils-advocate", label: "Review" },
+];
 
 function getStatusIcon(status: AgentTimelineItem["status"]): string {
   if (status === "warning") return "warning";
@@ -84,8 +90,29 @@ export function AgentTimeline({
   onViewFinalPlan,
   onBackToBrief,
 }: AgentTimelineProps) {
+  const [expandedIssueKeys, setExpandedIssueKeys] = useState<
+    Record<string, boolean>
+  >({});
+  const [elapsedMs, setElapsedMs] = useState<number>(0);
+
+  const isRunning = !isComplete && !errorState;
+
+  useEffect(() => {
+    if (!isRunning) return;
+    const start = Date.now();
+    const timer = setInterval(() => {
+      setElapsedMs(Date.now() - start);
+    }, 100);
+    return () => clearInterval(timer);
+  }, [isRunning, brief, provider]);
+
+  const toggleIssueFix = (key: string) => {
+    setExpandedIssueKeys((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
   const alternateProvider: AIProvider = provider === "groq" ? "gemini" : "groq";
   const alternateLabel = alternateProvider === "groq" ? "Groq" : "Gemini";
+
   const eventTitle =
     EVENT_TYPE_OPTIONS.find((opt) => opt.value === brief.eventType)?.label ??
     "Team offsite";
@@ -95,6 +122,20 @@ export function AgentTimeline({
   const roundPillText =
     currentRound === 0 ? "Initial draft" : `Revision ${currentRound} of 2`;
 
+  // Smooth stage progress calculation
+  const completedAgents = new Set(timelineItems.map((i) => i.agent));
+  const stageProgressPct = isComplete
+    ? 100
+    : activeAgent?.agent === "devils-advocate"
+      ? currentRound > 0
+        ? 92
+        : 78
+      : activeAgent?.agent === "workhorse"
+        ? currentRound > 0
+          ? 85
+          : 48
+        : 20;
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
       {/* Left Column: Agent Activity Timeline */}
@@ -103,43 +144,99 @@ export function AgentTimeline({
         aria-live="polite"
         className="lg:col-span-8 bg-surface-container border border-outline-variant rounded-xl p-gutter-lg flex flex-col gap-gutter-md"
       >
-        <div className="flex flex-wrap items-center justify-between gap-gutter-sm pb-gutter-sm border-b border-outline-variant">
-          <h2 className="font-headline text-title-lg text-on-surface">
-            Agent activity
-          </h2>
-          <div className="flex items-center gap-gutter-sm">
-            <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-body text-label-md ${
-                errorState
-                  ? "bg-error-container text-on-error-container"
-                  : isComplete && hasSeriousIssues
-                    ? "bg-warning-container text-on-warning-container"
-                    : "bg-success-container text-on-success-container"
-              }`}
-            >
+        <div className="flex flex-col gap-gutter-sm pb-gutter-sm border-b border-outline-variant">
+          <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <h2 className="font-headline text-title-lg text-on-surface">
+              Agent activity
+            </h2>
+            <div className="flex items-center gap-gutter-sm">
+              <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums">
+                {(elapsedMs / 1000).toFixed(1)}s
+              </span>
               <span
-                className={`w-1.5 h-1.5 rounded-full ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-body text-label-md ${
+                  errorState
+                    ? "bg-error-container text-on-error-container"
+                    : isComplete && hasSeriousIssues
+                      ? "bg-warning-container text-on-warning-container"
+                      : "bg-success-container text-on-success-container"
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    errorState
+                      ? "bg-error"
+                      : isComplete && hasSeriousIssues
+                        ? "bg-warning"
+                        : `bg-success ${!isComplete ? "animate-pulse" : ""}`
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>
+                  {errorState
+                    ? "Paused"
+                    : isComplete
+                      ? hasSeriousIssues
+                        ? "Needs review"
+                        : "Done"
+                      : "Live"}
+                </span>
+              </span>
+              <span className="px-3 py-1 rounded-full bg-surface-container-lowest border border-outline-variant font-mono text-mono-sm text-on-surface tabular-nums">
+                {roundPillText}
+              </span>
+            </div>
+          </div>
+
+          {/* Smooth Stage Progress Bar */}
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between gap-2">
+              {STAGE_STEPS.map((stage) => {
+                const isActive = activeAgent?.agent === stage.id && !isComplete;
+                const isDone = isComplete || completedAgents.has(stage.id);
+                const meta = AGENT_META[stage.id];
+                return (
+                  <div
+                    key={stage.id}
+                    className="inline-flex items-center gap-1.5"
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full transition-colors duration-state-change ${
+                        isActive
+                          ? "bg-primary animate-pulse"
+                          : isDone
+                            ? "bg-success"
+                            : "bg-outline-variant"
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span
+                      className={`font-body text-label-md ${
+                        isActive
+                          ? "text-on-surface font-semibold"
+                          : isDone
+                            ? "text-on-surface"
+                            : "text-on-surface-variant"
+                      }`}
+                    >
+                      {meta.name} · {stage.label}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="h-1.5 w-full bg-surface-container-highest rounded-full overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-500 ease-out ${
                   errorState
                     ? "bg-error"
-                    : isComplete && hasSeriousIssues
-                      ? "bg-warning"
-                      : `bg-success ${!isComplete ? "animate-pulse" : ""}`
+                    : isComplete && !hasSeriousIssues
+                      ? "bg-success"
+                      : "bg-primary"
                 }`}
-                aria-hidden="true"
+                style={{ width: `${stageProgressPct}%` }}
               />
-              <span>
-                {errorState
-                  ? "Paused"
-                  : isComplete
-                    ? hasSeriousIssues
-                      ? "Needs review"
-                      : "Done"
-                    : "Live"}
-              </span>
-            </span>
-            <span className="px-3 py-1 rounded-full bg-surface-container-lowest border border-outline-variant font-mono text-mono-sm text-on-surface tabular-nums">
-              {roundPillText}
-            </span>
+            </div>
           </div>
         </div>
 
@@ -155,6 +252,55 @@ export function AgentTimeline({
 
             const issueList = item.issues ?? [];
             const fixedList = item.fixedSummary ?? [];
+
+            const renderIssues = (isErrSurface: boolean) =>
+              issueList.length > 0 && (
+                <ul
+                  className={`mt-1 flex flex-col gap-1.5 border-t pt-1.5 ${
+                    isErrSurface ? "border-error/25" : "border-outline-variant/60"
+                  }`}
+                >
+                  {issueList.map((issue, idx) => {
+                    const key = `${item.id}-${idx}`;
+                    const isExpanded = Boolean(expandedIssueKeys[key]);
+                    return (
+                      <li
+                        key={key}
+                        className={`rounded-sm px-2.5 py-1.5 font-body text-label-md text-on-surface flex flex-col gap-1 ${
+                          isErrSurface
+                            ? "bg-surface-container-lowest/90"
+                            : "bg-surface-container-lowest border border-outline-variant"
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span
+                            className={`font-mono text-mono-sm uppercase tracking-wider ${
+                              issue.severity === "high"
+                                ? "text-error"
+                                : "text-warning"
+                            }`}
+                          >
+                            {issue.severity} · {issue.section} · {issue.source}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => toggleIssueFix(key)}
+                            className="font-body text-label-md text-primary hover:underline cursor-pointer"
+                          >
+                            {isExpanded ? "Hide fix" : "Suggested fix"}
+                          </button>
+                        </div>
+                        <span>{issue.problem}</span>
+                        {isExpanded && (
+                          <span className="text-on-surface-variant border-t border-outline-variant/60 pt-1">
+                            Fix: {issue.fix}
+                          </span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              );
 
             if (isWarningCard) {
               return (
@@ -218,22 +364,7 @@ export function AgentTimeline({
                       </ul>
                     )}
 
-                    {issueList.length > 0 && (
-                      <ul className="mt-1 flex flex-col gap-1.5 border-t border-error/25 pt-1.5">
-                        {issueList.map((issue, idx) => (
-                          <li
-                            key={idx}
-                            className="bg-surface-container-lowest/90 rounded-sm px-2.5 py-1.5 font-body text-label-md text-on-surface flex flex-col gap-0.5"
-                          >
-                            <span className="font-mono text-mono-sm uppercase tracking-wider text-error">
-                              {issue.severity} · {issue.section} ·{" "}
-                              {issue.source}
-                            </span>
-                            <span>{issue.problem}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
+                    {renderIssues(true)}
                   </div>
                 </div>
               );
@@ -306,21 +437,7 @@ export function AgentTimeline({
                     </ul>
                   )}
 
-                  {issueList.length > 0 && (
-                    <ul className="mt-1 flex flex-col gap-1.5 border-t border-outline-variant/60 pt-1.5">
-                      {issueList.map((issue, idx) => (
-                        <li
-                          key={idx}
-                          className="bg-surface-container-lowest border border-outline-variant rounded-sm px-2.5 py-1.5 font-body text-label-md text-on-surface flex flex-col gap-0.5"
-                        >
-                          <span className="font-mono text-mono-sm uppercase tracking-wider text-warning">
-                            {issue.severity} · {issue.section} · {issue.source}
-                          </span>
-                          <span>{issue.problem}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+                  {renderIssues(false)}
                 </div>
               </div>
             );
@@ -330,7 +447,7 @@ export function AgentTimeline({
           {activeAgent && !errorState && !isComplete && (
             <div className="animate-surface-enter flex items-start gap-gutter-sm pt-2 text-on-surface-variant">
               <span
-                className={`inline-flex items-center justify-center w-9 h-9 rounded-md shrink-0 mt-0.5 ${AGENT_META[activeAgent.agent].badgeClass}`}
+                className={`inline-flex items-center justify-center w-9 h-9 rounded-md shrink-0 mt-0.5 ring-4 ring-primary/15 ${AGENT_META[activeAgent.agent].badgeClass}`}
               >
                 <span
                   className="material-symbols-outlined text-title-md"

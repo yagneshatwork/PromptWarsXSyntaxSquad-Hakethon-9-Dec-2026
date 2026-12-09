@@ -10,6 +10,7 @@ import { Checklist } from "@/components/Checklist";
 import { EventForm } from "@/components/EventForm";
 import { MeetYourAgents } from "@/components/MeetYourAgents";
 import { PlannerShell } from "@/components/PlannerShell";
+import { PrintablePlanReport } from "@/components/PrintablePlanReport";
 import { ReviewPanel } from "@/components/ReviewPanel";
 import { ScheduleView } from "@/components/ScheduleView";
 import { formatINR } from "@/lib/format";
@@ -45,6 +46,7 @@ export function PlannerClient({ defaultProvider }: PlannerClientProps) {
   const [brief, setBrief] = useState<EventBrief>(DEFAULT_EVENT_BRIEF);
   const [plan, setPlan] = useState<GeneratedEventPlan | null>(null);
   const [activeTab, setActiveTab] = useState<PlanTab>("schedule");
+  const [showReportPreview, setShowReportPreview] = useState<boolean>(false);
   const [checklistGroups, setChecklistGroups] = useState<ChecklistGroup[]>([]);
 
   // Live streaming state for Screen 2
@@ -223,6 +225,7 @@ export function PlannerClient({ defaultProvider }: PlannerClientProps) {
     setBrief(nextBrief);
     setRetriesUsed(0);
     setActiveTab("schedule");
+    setShowReportPreview(false);
     setStep("working");
     void startPlanningStream(nextBrief, provider, 0);
   };
@@ -242,6 +245,7 @@ export function PlannerClient({ defaultProvider }: PlannerClientProps) {
 
   const handleBackToBrief = () => {
     cancelActiveStream();
+    setShowReportPreview(false);
     setStep("brief");
   };
 
@@ -249,6 +253,7 @@ export function PlannerClient({ defaultProvider }: PlannerClientProps) {
     if (targetStep === "brief") {
       cancelActiveStream();
     }
+    setShowReportPreview(false);
     setStep(targetStep);
   };
 
@@ -263,8 +268,23 @@ export function PlannerClient({ defaultProvider }: PlannerClientProps) {
     );
   };
 
+  const handleAddChecklistTask = (groupId: string, label: string) => {
+    const newId = `task-custom-${Date.now()}`;
+    setChecklistGroups((prev) =>
+      prev.map((group) =>
+        group.id === groupId
+          ? {
+              ...group,
+              tasks: [...group.tasks, { id: newId, label, completed: false }],
+            }
+          : group
+      )
+    );
+  };
+
   const handlePlanAnother = () => {
     cancelActiveStream();
+    setShowReportPreview(false);
     setStep("brief");
     setActiveTab("schedule");
   };
@@ -353,158 +373,198 @@ export function PlannerClient({ defaultProvider }: PlannerClientProps) {
 
       {/* SCREEN 3: FINAL PLAN */}
       {step === "plan" && plan && (
-        <div className="animate-surface-enter flex flex-col gap-gutter-lg">
-          {/* Title & Primary Actions */}
-          <section className="flex flex-wrap items-end justify-between gap-gutter-md">
-            <div className="flex flex-col gap-gutter-xs">
-              <span className="font-mono text-mono-sm uppercase tracking-wider text-primary">
-                Event Plan / 03
-              </span>
-              <h1 className="font-headline text-display-lg-mobile sm:text-display-lg text-on-surface">
-                {plan.eventTitle}
-              </h1>
-              <p className="font-body text-body-lg text-on-surface-variant">
-                Your plan, checked by deterministic rules and all three agents.
-              </p>
-            </div>
+        <>
+          {/* Interactive Screen View (hidden during print) */}
+          <div className="animate-surface-enter flex flex-col gap-gutter-lg print:hidden">
+            {/* Title & Primary Actions */}
+            <section className="flex flex-wrap items-end justify-between gap-gutter-md">
+              <div className="flex flex-col gap-gutter-xs">
+                <span className="font-mono text-mono-sm uppercase tracking-wider text-primary">
+                  Event Plan / 03
+                </span>
+                <h1 className="font-headline text-display-lg-mobile sm:text-display-lg text-on-surface">
+                  {plan.eventTitle}
+                </h1>
+                <p className="font-body text-body-lg text-on-surface-variant">
+                  Your plan, checked by deterministic rules and all three
+                  agents.
+                </p>
+              </div>
 
-            <div className="flex flex-wrap items-center gap-gutter-sm no-print">
-              <button
-                type="button"
-                onClick={handlePlanAnother}
-                className="inline-flex items-center justify-center gap-gutter-sm bg-surface-container-high text-on-surface border border-outline-variant px-gutter-md py-2.5 min-h-[44px] rounded-full font-body text-label-lg hover:bg-surface-bright focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors duration-state-change cursor-pointer"
-              >
-                <span
-                  className="material-symbols-outlined text-title-md"
-                  aria-hidden="true"
-                >
-                  add
-                </span>
-                <span>Plan another</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleDownloadPdf}
-                className="inline-flex items-center justify-center gap-gutter-sm bg-primary text-on-primary px-gutter-lg py-2.5 min-h-[44px] rounded-full font-body text-label-lg hover:bg-primary-container hover:text-on-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors duration-state-change cursor-pointer"
-              >
-                <span
-                  className="material-symbols-outlined text-title-md"
-                  aria-hidden="true"
-                >
-                  download
-                </span>
-                <span>Download PDF</span>
-              </button>
-            </div>
-          </section>
-
-          {/* 4-Column Summary Bar */}
-          <section
-            aria-label="Plan summary metrics"
-            className="bg-surface-container border border-outline-variant rounded-xl grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-outline-variant"
-          >
-            <div className="p-gutter-md flex flex-col gap-1">
-              <span className="font-mono text-mono-sm uppercase tracking-wider text-on-surface-variant">
-                Budget used
-              </span>
-              <span className="font-headline text-headline-md text-on-surface tabular-nums">
-                {formatINR(plan.totalRevisedAmount)}
-              </span>
-              <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums">
-                of {formatINR(plan.brief.budget)}
-              </span>
-            </div>
-            <div className="p-gutter-md flex flex-col gap-1">
-              <span className="font-mono text-mono-sm uppercase tracking-wider text-on-surface-variant">
-                Guests
-              </span>
-              <span className="font-headline text-headline-md text-on-surface tabular-nums">
-                {plan.brief.guests}
-              </span>
-            </div>
-            <div className="p-gutter-md flex flex-col gap-1">
-              <span className="font-mono text-mono-sm uppercase tracking-wider text-on-surface-variant">
-                Date
-              </span>
-              <span className="font-headline text-headline-md text-on-surface tabular-nums">
-                {plan.formattedDateShort}
-              </span>
-            </div>
-            <div className="p-gutter-md flex flex-col gap-1.5">
-              <span className="font-mono text-mono-sm uppercase tracking-wider text-on-surface-variant">
-                Review
-              </span>
-              {hasSeriousIssues ? (
-                <span className="inline-flex items-center gap-1 self-start px-3 py-1 rounded-full bg-warning-container text-on-warning-container font-body text-label-md">
-                  <span
-                    className="material-symbols-outlined text-body-md"
-                    aria-hidden="true"
-                  >
-                    warning
-                  </span>
-                  <span>Needs review</span>
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 self-start px-3 py-1 rounded-full bg-success-container text-on-success-container font-body text-label-md">
-                  <span
-                    className="material-symbols-outlined text-body-md"
-                    aria-hidden="true"
-                  >
-                    check
-                  </span>
-                  <span>Checked</span>
-                </span>
-              )}
-            </div>
-          </section>
-
-          {/* Underline Tab Bar */}
-          <div
-            className="border-b border-outline-variant flex items-center gap-gutter-lg overflow-x-auto no-print"
-            role="tablist"
-            aria-label="Plan sections"
-          >
-            {PLAN_TABS.map((tab) => {
-              const isSelected = activeTab === tab.id;
-              return (
+              <div className="flex flex-wrap items-center gap-gutter-sm no-print">
                 <button
-                  key={tab.id}
-                  role="tab"
                   type="button"
-                  aria-selected={isSelected}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex items-center gap-2 pb-3 min-h-[44px] border-b-2 font-body text-label-lg whitespace-nowrap cursor-pointer transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-t-sm ${
-                    isSelected
-                      ? "border-primary text-primary"
-                      : "border-transparent text-on-surface-variant hover:text-on-surface"
-                  }`}
+                  onClick={handlePlanAnother}
+                  className="inline-flex items-center justify-center gap-gutter-sm bg-surface-container-high text-on-surface border border-outline-variant px-gutter-md py-2.5 min-h-[44px] rounded-full font-body text-label-lg hover:bg-surface-bright focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors duration-state-change cursor-pointer"
                 >
                   <span
                     className="material-symbols-outlined text-title-md"
                     aria-hidden="true"
                   >
-                    {tab.icon}
+                    add
                   </span>
-                  <span>{tab.label}</span>
+                  <span>Plan another</span>
                 </button>
-              );
-            })}
+                <button
+                  type="button"
+                  onClick={() => setShowReportPreview((prev) => !prev)}
+                  aria-pressed={showReportPreview}
+                  className="inline-flex items-center justify-center gap-gutter-sm bg-surface-container-lowest text-on-surface border border-outline-variant px-gutter-md py-2.5 min-h-[44px] rounded-full font-body text-label-lg hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors duration-state-change cursor-pointer"
+                >
+                  <span
+                    className="material-symbols-outlined text-title-md"
+                    aria-hidden="true"
+                  >
+                    {showReportPreview ? "view_carousel" : "description"}
+                  </span>
+                  <span>
+                    {showReportPreview ? "Tabbed view" : "PDF preview"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadPdf}
+                  className="inline-flex items-center justify-center gap-gutter-sm bg-primary text-on-primary px-gutter-lg py-2.5 min-h-[44px] rounded-full font-body text-label-lg hover:bg-primary-container hover:text-on-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors duration-state-change cursor-pointer"
+                >
+                  <span
+                    className="material-symbols-outlined text-title-md"
+                    aria-hidden="true"
+                  >
+                    download
+                  </span>
+                  <span>Download PDF</span>
+                </button>
+              </div>
+            </section>
+
+            {showReportPreview ? (
+              <PrintablePlanReport
+                plan={plan}
+                checklistGroups={checklistGroups}
+              />
+            ) : (
+              <>
+                {/* 4-Column Summary Bar */}
+                <section
+                  aria-label="Plan summary metrics"
+                  className="bg-surface-container border border-outline-variant rounded-xl grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-outline-variant"
+                >
+                  <div className="p-gutter-md flex flex-col gap-1">
+                    <span className="font-mono text-mono-sm uppercase tracking-wider text-on-surface-variant">
+                      Budget used
+                    </span>
+                    <span className="font-headline text-headline-md text-on-surface tabular-nums">
+                      {formatINR(plan.totalRevisedAmount)}
+                    </span>
+                    <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums">
+                      of {formatINR(plan.brief.budget)}
+                    </span>
+                  </div>
+                  <div className="p-gutter-md flex flex-col gap-1">
+                    <span className="font-mono text-mono-sm uppercase tracking-wider text-on-surface-variant">
+                      Guests
+                    </span>
+                    <span className="font-headline text-headline-md text-on-surface tabular-nums">
+                      {plan.brief.guests}
+                    </span>
+                  </div>
+                  <div className="p-gutter-md flex flex-col gap-1">
+                    <span className="font-mono text-mono-sm uppercase tracking-wider text-on-surface-variant">
+                      Date
+                    </span>
+                    <span className="font-headline text-headline-md text-on-surface tabular-nums">
+                      {plan.formattedDateShort}
+                    </span>
+                  </div>
+                  <div className="p-gutter-md flex flex-col gap-1.5">
+                    <span className="font-mono text-mono-sm uppercase tracking-wider text-on-surface-variant">
+                      Review
+                    </span>
+                    {hasSeriousIssues ? (
+                      <span className="inline-flex items-center gap-1 self-start px-3 py-1 rounded-full bg-warning-container text-on-warning-container font-body text-label-md">
+                        <span
+                          className="material-symbols-outlined text-body-md"
+                          aria-hidden="true"
+                        >
+                          warning
+                        </span>
+                        <span>Needs review</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 self-start px-3 py-1 rounded-full bg-success-container text-on-success-container font-body text-label-md">
+                        <span
+                          className="material-symbols-outlined text-body-md"
+                          aria-hidden="true"
+                        >
+                          check
+                        </span>
+                        <span>Checked</span>
+                      </span>
+                    )}
+                  </div>
+                </section>
+
+                {/* Underline Tab Bar */}
+                <div
+                  className="border-b border-outline-variant flex items-center gap-gutter-lg overflow-x-auto no-print"
+                  role="tablist"
+                  aria-label="Plan sections"
+                >
+                  {PLAN_TABS.map((tab) => {
+                    const isSelected = activeTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        role="tab"
+                        type="button"
+                        aria-selected={isSelected}
+                        onClick={() => setActiveTab(tab.id)}
+                        className={`inline-flex items-center gap-2 pb-3 min-h-[44px] border-b-2 font-body text-label-lg whitespace-nowrap cursor-pointer transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-t-sm ${
+                          isSelected
+                            ? "border-primary text-primary"
+                            : "border-transparent text-on-surface-variant hover:text-on-surface"
+                        }`}
+                      >
+                        <span
+                          className="material-symbols-outlined text-title-md"
+                          aria-hidden="true"
+                        >
+                          {tab.icon}
+                        </span>
+                        <span>{tab.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Active Tab Panel */}
+                <div role="tabpanel" aria-label={activeTab}>
+                  {activeTab === "schedule" && <ScheduleView plan={plan} />}
+                  {activeTab === "budget" && <BudgetTable plan={plan} />}
+                  {activeTab === "checklist" && (
+                    <Checklist
+                      plan={plan}
+                      groups={checklistGroups}
+                      onToggleTask={handleToggleChecklistTask}
+                      onAddTask={handleAddChecklistTask}
+                    />
+                  )}
+                  {activeTab === "review" && (
+                    <ReviewPanel plan={plan} onJumpToTab={setActiveTab} />
+                  )}
+                </div>
+              </>
+            )}
           </div>
 
-          {/* Active Tab Panel */}
-          <div role="tabpanel" aria-label={activeTab}>
-            {activeTab === "schedule" && <ScheduleView plan={plan} />}
-            {activeTab === "budget" && <BudgetTable plan={plan} />}
-            {activeTab === "checklist" && (
-              <Checklist
-                plan={plan}
-                groups={checklistGroups}
-                onToggleTask={handleToggleChecklistTask}
-              />
-            )}
-            {activeTab === "review" && <ReviewPanel plan={plan} />}
+          {/* Dedicated Full Print / PDF Report (always encapsulates every section, timeline & SVG graphs) */}
+          <div className="hidden print:block">
+            <PrintablePlanReport
+              plan={plan}
+              checklistGroups={checklistGroups}
+            />
           </div>
-        </div>
+        </>
       )}
     </PlannerShell>
   );

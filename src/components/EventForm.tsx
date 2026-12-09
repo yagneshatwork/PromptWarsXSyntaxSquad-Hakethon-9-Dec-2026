@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
+import { formatINR } from "@/lib/format";
 import type { AIProvider, EventBrief } from "@/lib/types";
 import {
   EVENT_TYPE_OPTIONS,
@@ -16,6 +17,30 @@ interface EventFormProps {
   onProviderChange: (provider: AIProvider) => void;
   onSubmit: (brief: EventBrief) => void;
 }
+
+const QUICK_PRESETS = [
+  {
+    label: "Team offsite (40)",
+    eventType: "team-offsite",
+    budget: "120000",
+    guests: "40",
+    city: "Bengaluru",
+  },
+  {
+    label: "Product launch (80)",
+    eventType: "product-launch",
+    budget: "280000",
+    guests: "80",
+    city: "Mumbai",
+  },
+  {
+    label: "Birthday dinner (25)",
+    eventType: "birthday-dinner",
+    budget: "45000",
+    guests: "25",
+    city: "Delhi",
+  },
+] as const;
 
 export function EventForm({
   initialValues,
@@ -46,6 +71,32 @@ export function EventForm({
       });
     }
   };
+
+  const applyPreset = (preset: (typeof QUICK_PRESETS)[number]) => {
+    setFormState((prev) => ({
+      ...prev,
+      eventType: preset.eventType,
+      budget: preset.budget,
+      guests: preset.guests,
+      city: preset.city,
+    }));
+    setErrors({});
+  };
+
+  const perGuestHint = useMemo(() => {
+    const b = Number(formState.budget);
+    const g = Number(formState.guests);
+    if (!Number.isFinite(b) || !Number.isFinite(g) || b <= 0 || g <= 0) {
+      return null;
+    }
+    const perGuest = Math.round(b / g);
+    const tone =
+      perGuest < 600
+        ? "text-warning bg-warning-container"
+        : "text-success bg-success-container";
+    const note = perGuest < 600 ? "Tight per-guest cap" : "Healthy per-guest cap";
+    return { perGuest, tone, note };
+  }, [formState.budget, formState.guests]);
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -125,6 +176,23 @@ export function EventForm({
               );
             })}
           </div>
+        </div>
+
+        {/* Quick presets */}
+        <div className="flex flex-wrap items-center gap-gutter-xs">
+          <span className="font-mono text-mono-sm text-on-surface-variant mr-1">
+            Quick fill:
+          </span>
+          {QUICK_PRESETS.map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              onClick={() => applyPreset(preset)}
+              className="px-2.5 py-1 rounded-full bg-surface-container-lowest border border-outline-variant font-body text-label-md text-on-surface hover:border-primary hover:text-primary transition-colors duration-state-change cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              {preset.label}
+            </button>
+          ))}
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
@@ -280,6 +348,25 @@ export function EventForm({
             )}
           </label>
         </div>
+
+        {/* Live per-guest budget preview */}
+        {perGuestHint && (
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-surface-container-low border border-outline-variant rounded-lg px-3.5 py-2.5">
+            <span className="font-body text-label-md text-on-surface-variant">
+              Estimated allowance per guest
+            </span>
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-mono-md text-on-surface tabular-nums">
+                {formatINR(perGuestHint.perGuest)} / guest
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-full font-body text-label-md ${perGuestHint.tone}`}
+              >
+                {perGuestHint.note}
+              </span>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Submit Row */}
